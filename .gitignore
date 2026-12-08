@@ -10,3 +10,7 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+
+# video generation benchmark output
+bench-results/
+.claude

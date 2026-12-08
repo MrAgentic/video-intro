@@ -7,6 +7,10 @@ later use.
 
 The app runs inside the portal's iframe. Users arrive already signed in to the
 SSO, so ``/auth/login`` completes silently inside the frame (no login page).
+
+With ``SSO_ENABLED=false`` (the default) there is no sign-in at all:
+``/auth/login`` gives the browser an anonymous user and session instead, so the
+guard below works unchanged and each browser still sees only its own videos.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import base64
 import hashlib
 import logging
 import secrets
+import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -108,9 +113,53 @@ def _expiry(tokens: dict[str, Any]) -> datetime:
 # --- sign in -------------------------------------------------------------------------
 
 
+async def _anonymous_login(settings: Settings, return_to: str, db: AsyncSession) -> Response:
+    """SSO off: a fresh anonymous user and session for this browser, then straight back.
+
+    The user is keyed ``anon:<random>`` in ``sso_sub`` so it can never collide
+    with an SSO subject. The session never needs a refresh (no tokens).
+    """
+
+    user = User(id=uuid.uuid4(), sso_sub=f"anon:{secrets.token_urlsafe(24)}")
+    db.add(user)
+    await db.flush()  # the session row references it
+    expires = utcnow() + timedelta(seconds=settings.anonymous_session_max_age_seconds)
+    session_id = secrets.token_urlsafe(32)
+    db.add(
+        Session(
+            id=session_id,
+            user_id=user.id,
+            sub=user.sso_sub,
+            entitlements=[],
+            access_token="",
+            token_expires_at=expires,
+            expires_at=expires,
+        )
+    )
+    await db.commit()
+    logger.info("anonymous user %s created", user.id)
+    response = RedirectResponse(safe_path(return_to), 302)
+    response.set_cookie(
+        settings.session_cookie_name, session_id,
+        max_age=settings.anonymous_session_max_age_seconds, httponly=True,
+        secure=settings.cookie_secure, samesite="lax", path="/",
+    )
+    return response
+
+
 @router.get("/auth/login")
-async def login(return_to: str = "/", db: AsyncSession = Depends(get_db)) -> Response:
+async def login(
+    request: Request, return_to: str = "/", db: AsyncSession = Depends(get_db)
+) -> Response:
     settings = get_settings()
+    if not settings.sso_enabled:
+        # Keep a live session (e.g. parallel 401s): only mint one when there is none.
+        existing = request.cookies.get(settings.session_cookie_name)
+        if existing:
+            session = await db.get(Session, existing)
+            if session is not None and session.expires_at > utcnow():
+                return RedirectResponse(safe_path(return_to), 302)
+        return await _anonymous_login(settings, return_to, db)
     _require_sso(settings)
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
@@ -157,6 +206,8 @@ async def callback(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     settings = get_settings()
+    if not settings.sso_enabled:
+        return RedirectResponse("/", 302)
     _require_sso(settings)
 
     # Reload / back button on the callback: a live session means just go on.
@@ -332,6 +383,10 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)) -> Respon
     if session_id:
         await db.execute(delete(Session).where(Session.id == session_id))
         await db.commit()
+    if not settings.sso_enabled:
+        response = RedirectResponse("/signed-out", 303)
+        response.delete_cookie(settings.session_cookie_name, path="/")
+        return response
     params = {"client_id": settings.sso_client_id}
     if settings.sso_post_logout_redirect_uri:
         params["post_logout_redirect_uri"] = settings.sso_post_logout_redirect_uri

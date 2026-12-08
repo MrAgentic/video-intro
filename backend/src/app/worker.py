@@ -8,7 +8,8 @@ Modelled on video-agent's jobs worker, reduced to one job type:
 * **Resume, never re-submit.** The provider job id is stored as soon as it exists;
   after a restart the row is polled, not submitted again, so a clip is paid once.
 * **No copy of the result.** A finished render is not downloaded: the row keeps
-  the provider's URL and expiry, and the API streams it to the browser.
+  the provider's URLs and expiry; the browser plays the pre-signed one directly
+  (the API streams the keyed one only when the provider gave no pre-signed URL).
 * **One step per claim.** Each claim does one thing (submit, or one poll) and
   re-schedules the row ``VIDEO_POLL_INTERVAL_SECONDS`` later via ``locked_until``,
   so one worker loop serves many users' renders concurrently.
@@ -131,13 +132,20 @@ async def process(job_id: uuid.UUID, client: OpenRouterVideoClient) -> None:
             await _update(job_id, locked_until=poll_later())
             return
 
-        # No copy in our storage: the API streams the provider's own URL.
+        # No copy in our storage: the browser plays the provider's pre-signed URL,
+        # or, when there is none, the API streams the keyed one.
         url = client.video_url(job.provider_job_id, body)
-        logger.info("job %s: completed, provider video ready", job_id)
+        public_url = client.public_video_url(body)
+        logger.info(
+            "job %s: completed, provider video ready (direct playback: %s)",
+            job_id,
+            "yes" if public_url else "no, via API stream",
+        )
         await _update(
             job_id,
             status=STATUS_COMPLETED,
             provider_video_url=url,
+            provider_public_url=public_url,
             provider_expires_at=client.expires_at(body),
             cost=completed_cost(body),
             completed_at=utcnow(),

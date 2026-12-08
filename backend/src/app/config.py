@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     worker_idle_sleep_seconds: float = 3
 
     # --- Wise SSO ----------------------------------------------------------------
+    # Off: no sign-in. Each browser gets an anonymous user on its first visit
+    # (``/auth/login`` creates it and sets the session cookie). On: Wise SSO.
+    sso_enabled: bool = False
+    anonymous_session_max_age_seconds: int = 365 * 24 * 3600
     sso_url: str = ""
     sso_app_slug: str = ""
     sso_client_id: str = ""

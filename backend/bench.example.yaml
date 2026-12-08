@@ -1,0 +1,40 @@
+# Example config for `uv run backend bench --config bench.example.yaml`.
+# Flags override these values, and these values override the project .env
+# (OPENROUTER_*, MINIO_*, VIDEO_*). Relative paths are relative to this file.
+# Every run is a real, paid generation.
+
+# Local files are uploaded to MinIO and presigned. Use s3://<key> for objects already in the bucket.
+# The first photo is the first_frame, exactly as in production. Further photos and
+# all videos are sent as OpenRouter `input_references`.
+photos:
+  - test.jpeg
+videos: []
+  # - samples/reference.mp4
+
+# Omit it to use VIDEO_PROMPT from .env. Or use prompt_file: prompts/clip1.txt
+prompt: >-
+  PROMPT:
+  Photoreal single continuous shot with glowing visual effects. The man from Video 1, with the same face, hair and clothing as Video 1, walks toward the camera and speaks directly into the lens. The setting is the clinic hallway in Image 1.
+  Shot 1 [0-15s]: As he walks, hundreds of small glowing glass cards stream down the hallway from behind him and rush past both sides of the camera like a river of light. Each card shows a tiny moving portrait and nothing else. On "addressing them by name" he lifts an open palm, one card slows and hovers above it, and he flicks it gently toward the lens. The camera tracks backward smoothly at chest height, holding a medium shot. Cool white ceiling panels overhead, warm amber light from the passing cards sweeping across his face and the walls.
+  Dialogue: The man says: "First, we're launching a very innovative email marketing campaign targeting your twelve thousand leads. Each patient will receive a personalized video of you addressing them by name and encouraging them to book an appointment." Lip sync. Voice timbre references Video 1.
+  Soft whooshes as the cards pass, footsteps. No background music. No on-screen text.
+  NEGATIVE PROMPT:
+  a second man, duplicate of the man, cards covering his face, readable text on the cards, face changing, wardrobe change, sliding feet, distorted hands, extra fingers, deformed face, flickering, morphing, logos, subtitles, watermark
+  NOTES:
+  Duration 15s. If the cards come out messy, rerun without the card lines and add the stream in After Effects over the clean walk.
+
+
+count: 10                       # sequential runs
+model: alibaba/wan-3.0-prime   # defaults to VIDEO_MODEL_NAME
+output_file: bench-results/wan-prime.json   # a .md report is written next to it
+
+# Optional; the defaults come from .env
+# duration: 5
+# resolution: 720p
+# aspect_ratio: "16:9"
+# generate_audio: true
+# poll_interval: 5          # finer timing resolution than the worker's 20 s
+# max_wait: 1800
+# first_frame: true         # false sends every photo as a reference instead
+# reupload_each_run: false  # true counts upload time inside every run
+# keep_clips: bench-results/clips

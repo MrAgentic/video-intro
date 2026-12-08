@@ -2,7 +2,7 @@ from app.api import sniff_image
 from app.auth import safe_path
 from app.config import Settings
 from app.storage import photo_key
-from app.video_client import build_payload, completed_cost
+from app.video_client import OpenRouterVideoClient, build_payload, completed_cost
 
 
 def test_sniff_image():
@@ -37,6 +37,16 @@ def test_payload():
     assert completed_cost({"usage": {"cost": True}}) is None
 
 
+def test_public_video_url():
+    c = OpenRouterVideoClient(Settings(_env_file=None))
+    absolute = "https://openrouter.ai/api/v1/videos/media/tok"
+    assert c.public_video_url({"urls": [absolute]}) == absolute
+    assert c.public_video_url({"urls": ["/api/v1/videos/media/tok"]}) == absolute
+    assert c.public_video_url({"urls": ["https://evil.test/x.mp4"]}) is None
+    for body in ({}, {"urls": []}, {"urls": [" "]}, {"urls": [1]}, {"urls": "x"}):
+        assert c.public_video_url(body) is None
+
+
 def test_issuer_trailing_slash():
     s = Settings(_env_file=None, sso_url="https://sso.example.com/", sso_app_slug="intro")
     assert s.issuer == "https://sso.example.com/application/o/intro/"
@@ -68,3 +78,61 @@ async def test_clip_cache_fetches_once():
 
     results = await asyncio.gather(*(cache.get_or_fetch("v", fetch) for _ in range(5)))
     assert results == [b"clip"] * 5 and len(calls) == 1
+
+
+class _FakeDb:
+    def __init__(self, session=None):
+        self.added, self.committed, self._session = [], False, session
+
+    def add(self, row):
+        self.added.append(row)
+
+    async def flush(self):
+        pass
+
+    async def commit(self):
+        self.committed = True
+
+    async def get(self, _model, _key):
+        return self._session
+
+
+def _request(cookies=None):
+    from starlette.requests import Request
+
+    cookie = "; ".join(f"{k}={v}" for k, v in (cookies or {}).items())
+    headers = [(b"cookie", cookie.encode())] if cookie else []
+    return Request({"type": "http", "headers": headers})
+
+
+async def test_login_without_sso_creates_anonymous_session(monkeypatch):
+    from app import auth
+    from app.db import Session, User
+
+    s = Settings(_env_file=None, sso_enabled=False)
+    monkeypatch.setattr(auth, "get_settings", lambda: s)
+    db = _FakeDb()
+    response = await auth.login(_request(), return_to="/x?y=1", db=db)
+
+    assert response.status_code == 302 and response.headers["location"] == "/x?y=1"
+    user, session = db.added
+    assert isinstance(user, User) and user.sso_sub.startswith("anon:")
+    assert isinstance(session, Session) and session.user_id == user.id
+    assert session.token_expires_at == session.expires_at  # never refreshed
+    assert db.committed
+    assert f"{s.session_cookie_name}={session.id}" in response.headers["set-cookie"]
+
+
+async def test_login_without_sso_keeps_live_session(monkeypatch):
+    from datetime import timedelta
+
+    from app import auth
+    from app.db import Session, utcnow
+
+    s = Settings(_env_file=None, sso_enabled=False)
+    monkeypatch.setattr(auth, "get_settings", lambda: s)
+    db = _FakeDb(Session(id="abc", expires_at=utcnow() + timedelta(days=1)))
+    response = await auth.login(_request({s.session_cookie_name: "abc"}), return_to="//evil", db=db)
+
+    assert response.headers["location"] == "/" and not db.added
+    assert "set-cookie" not in response.headers

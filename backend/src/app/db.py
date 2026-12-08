@@ -102,8 +102,12 @@ class IntroVideo(Base):
     # Legacy: rows completed before videos were served straight from the provider.
     video_key: Mapped[str | None] = mapped_column(String(1024))
     # The provider's own download URL. It needs the OpenRouter key, so the browser
-    # never gets it: the API streams it (see api.stream_video).
+    # never gets it: the API streams it (see api.stream_video). Fallback only.
     provider_video_url: Mapped[str | None] = mapped_column(String(2048))
+    # The provider's pre-signed playback URL (``urls[0]``): no key needed, so the
+    # browser plays it directly. A bearer secret until it expires: only ever
+    # returned to the row's owner.
+    provider_public_url: Mapped[str | None] = mapped_column(String(2048))
     provider_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -126,6 +130,7 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSe
 _ADDED_COLUMNS = (
     "ALTER TABLE intro_videos ADD COLUMN IF NOT EXISTS provider_video_url VARCHAR(2048)",
     "ALTER TABLE intro_videos ADD COLUMN IF NOT EXISTS provider_expires_at TIMESTAMPTZ",
+    "ALTER TABLE intro_videos ADD COLUMN IF NOT EXISTS provider_public_url VARCHAR(2048)",
 )
 
 

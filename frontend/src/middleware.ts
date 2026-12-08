@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Cheap gate: no session cookie at all means "not signed in", so start the SSO
- * sign-in right away (a normal navigation inside the iframe -- silent, because the
- * user is already signed in to the portal). The backend stays the real check.
+ * Cheap gate: no session cookie at all means "no session yet", so go to
+ * /auth/login right away. With SSO off (the default) the backend answers with an
+ * anonymous session at once; with SSO on it runs the silent sign-in inside the
+ * portal's iframe. The backend stays the real check.
  */
 const SESSION_COOKIE = "vi_session";
 

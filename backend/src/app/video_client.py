@@ -4,8 +4,10 @@ Ported from video-agent's ``integrations/openrouter.py``:
 
 * ``POST videos`` answers 202 with the provider job id (and maybe a ``polling_url``);
 * ``GET videos/{id}`` (or the polling URL) answers the status;
-* the finished clip is ``unsigned_urls[0]`` or ``videos/{id}/content``; it needs the API
-  key and expires (``expires_at``, ~24 h), so the API streams it to the browser.
+* the finished clip comes two ways, both expiring at ``expires_at`` (~24 h):
+  ``urls[0]`` is a pre-signed ``videos/media/<token>`` link that needs no key, so the
+  browser plays it directly; ``unsigned_urls[0]`` (or ``videos/{id}/content``) needs
+  the API key, so the API streams it -- the fallback when ``urls`` is omitted.
 
 Failures are split like there: 429 / 5xx / timeouts are :class:`RetryableError`
 (the worker backs off and tries again), a refused request is :class:`PermanentError`
@@ -164,6 +166,21 @@ class OpenRouterVideoClient:
         if not self.is_provider_url(url):
             raise PermanentError("OpenRouter returned a video URL on an unexpected host.")
         return url
+
+    def public_video_url(self, completed: dict[str, Any]) -> str | None:
+        """The pre-signed ``urls[0]`` the browser can play without the API key.
+
+        It may be a path (``/api/v1/videos/media/<token>``), resolved against the
+        provider host. ``None`` when absent or on another host: the caller then falls
+        back to streaming :meth:`video_url`. It is a bearer secret until it expires,
+        so it is never logged.
+        """
+
+        urls = completed.get("urls")
+        if not (isinstance(urls, list) and urls and isinstance(urls[0], str) and urls[0].strip()):
+            return None
+        url = urljoin(self.s.openrouter_base_url, urls[0].strip())
+        return url if self.is_provider_url(url) else None
 
     def is_provider_url(self, url: str) -> bool:
         base, target = urlparse(self.s.openrouter_base_url), urlparse(url)

@@ -1,4 +1,5 @@
-"""``backend api`` | ``backend worker`` -- one image, two processes."""
+"""``backend api`` | ``backend worker`` | ``backend bench`` -- one image, two processes
+(plus the generation benchmark, see ``app.bench``)."""
 
 import sys
 
@@ -21,5 +22,9 @@ def main() -> None:
         from app.worker import main as worker_main
 
         worker_main()
+    elif command == "bench":
+        from app.bench import main as bench_main
+
+        bench_main(sys.argv[2:])
     else:
-        sys.exit(f"unknown command {command!r}; use 'api' or 'worker'")
+        sys.exit(f"unknown command {command!r}; use 'api', 'worker' or 'bench'")

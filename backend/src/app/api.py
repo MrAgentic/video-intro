@@ -160,8 +160,11 @@ async def my_video(user: CurrentUserDep, db: AsyncSession = Depends(get_db)) -> 
             if latest.provider_expires_at and latest.provider_expires_at <= utcnow():
                 status = "expired"
             else:
-                # Same-origin link: the provider URL itself needs our API key.
-                video_url = f"/api/v1/intro/videos/{latest.id}/stream"
+                # The provider's pre-signed URL plays straight from OpenRouter; without
+                # one, a same-origin stream (the keyed URL must stay on the server).
+                video_url = (
+                    latest.provider_public_url or f"/api/v1/intro/videos/{latest.id}/stream"
+                )
         elif latest.video_key:  # legacy row, copied to our storage
             try:
                 video_url = await get_store().presign_async(latest.video_key)
@@ -274,6 +277,7 @@ async def health() -> dict[str, Any]:
         "status": "ok" if db_ok and storage_ok else "degraded",
         "database": db_ok,
         "storage": storage_ok,
+        "sso_enabled": settings.sso_enabled,
         "sso_configured": not settings.missing_sso(),
         "openrouter_configured": bool(settings.openrouter_api_key),
         "intro_video_configured": bool(settings.intro_video_key),

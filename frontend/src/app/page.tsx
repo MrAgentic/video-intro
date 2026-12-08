@@ -251,6 +251,7 @@ function MyVideoStep({ onRestart, onBack }: { onRestart: () => void; onBack: () 
   const [video, setVideo] = useState<MyVideo | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setChecking(true);
@@ -295,7 +296,20 @@ function MyVideoStep({ onRestart, onBack }: { onRestart: () => void; onBack: () 
       {video?.status === "completed" && video.video_url && (
         <>
           <p>{video.message}</p>
-          <video src={video.video_url} controls autoPlay playsInline preload="auto" />
+          <video
+            src={video.video_url}
+            controls
+            autoPlay
+            playsInline
+            preload="auto"
+            onError={() => {
+              // The provider's link may have expired: re-check once per URL, so the
+              // status switches to "expired" instead of a dead player.
+              if (failedUrl === video.video_url) return;
+              setFailedUrl(video.video_url);
+              void load();
+            }}
+          />
         </>
       )}
 
