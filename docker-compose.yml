@@ -59,6 +59,7 @@ services:
       args:
         BACKEND_URL: http://127.0.0.1:${API_PORT:-8008}
         SSO_URL: ${SSO_URL:-}
+        INTRO_UNLOCK_BEFORE_END_S: ${INTRO_UNLOCK_BEFORE_END_S:-10}
     network_mode: host
     environment:
       PORT: ${FRONTEND_PORT:-3008}

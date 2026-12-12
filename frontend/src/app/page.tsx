@@ -11,6 +11,12 @@ const STEPS: { n: Step; label: string }[] = [
   { n: 3, label: "3. Your video" },
 ];
 
+/** Seconds before the end of the welcome intro when "Next" becomes clickable (from .env). */
+const INTRO_UNLOCK_BEFORE_END_S = (() => {
+  const n = Number(process.env.INTRO_UNLOCK_BEFORE_END_S);
+  return Number.isFinite(n) && n >= 0 ? n : 10;
+})();
+
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ["image/jpeg", "image/png", "image/webp"];
 
@@ -208,6 +214,13 @@ function PhotoStep({
 function IntroStep({ onNext }: { onNext: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [canProceed, setCanProceed] = useState(false);
+
+  const checkUnlock = (v: HTMLVideoElement) => {
+    if (Number.isFinite(v.duration) && v.duration - v.currentTime <= INTRO_UNLOCK_BEFORE_END_S) {
+      setCanProceed(true);
+    }
+  };
 
   useEffect(() => {
     api
@@ -223,7 +236,17 @@ function IntroStep({ onNext }: { onNext: () => void }) {
         Your personal video is being created in the background. Enjoy this short intro meanwhile.
       </p>
       {url ? (
-        <video src={url} controls autoPlay playsInline preload="auto" />
+        <video
+          src={url}
+          controls
+          autoPlay
+          playsInline
+          preload="auto"
+          onLoadedMetadata={(e) => checkUnlock(e.currentTarget)}
+          onTimeUpdate={(e) => checkUnlock(e.currentTarget)}
+          onEnded={onNext}
+          onError={() => setCanProceed(true)}
+        />
       ) : error ? (
         <div className="notice error" role="alert">
           {error}
@@ -235,7 +258,7 @@ function IntroStep({ onNext }: { onNext: () => void }) {
         </div>
       )}
       <div className="actions">
-        <button className="primary" onClick={onNext}>
+        <button className="primary" onClick={onNext} disabled={!canProceed && !error}>
           Next: my video
         </button>
       </div>

@@ -24,6 +24,10 @@ const SSO_ORIGIN = ssoUrl ? new URL(ssoUrl).origin : "";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  // Inlined into the browser bundle at build time (restart `next dev` / rebuild to change).
+  env: {
+    INTRO_UNLOCK_BEFORE_END_S: rootEnv("INTRO_UNLOCK_BEFORE_END_S") || "10",
+  },
   async headers() {
     return [
       {
